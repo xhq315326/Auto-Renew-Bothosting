@@ -232,9 +232,22 @@ def _click_turnstile(sb, locate_timeout=10) -> bool:
         return False
 
 def click_turnstile(sb) -> bool:
+    # 优先用 CDP 在视口坐标系内直接点击（不依赖窗口位置/Xvfb 偏移）
+    coords = js(sb, TS_COORDS_JS)
+    if coords:
+        try:
+            cx, cy = int(coords["cx"]), int(coords["cy"])
+            print(f"🖱️ CDP 点击 Turnstile ({cx}, {cy})")
+            for typ in ("mouseMoved", "mousePressed", "mouseReleased"):
+                sb.driver.execute_cdp_cmd("Input.dispatchMouseEvent",
+                    {"type": typ, "x": cx, "y": cy, "button": "left", "clickCount": 1})
+                time.sleep(0.05)
+            time.sleep(3)
+            return True
+        except Exception as e:
+            print(f"⚠️ CDP 点击失败: {e}")
     if _click_turnstile(sb):
         return True
-    coords = js(sb, TS_COORDS_JS)
     if coords:
         try:
             if hasattr(sb, "cdp") and hasattr(sb.cdp, "gui_click_x_y"):
