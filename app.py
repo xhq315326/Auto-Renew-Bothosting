@@ -145,6 +145,14 @@ var hr = hit.getBoundingClientRect();
 return {cx: Math.round(hr.x + 30), cy: Math.round(hr.y + hr.height / 2)};
 """
 
+
+def _b64_file(path):
+    try:
+        import base64 as _b64
+        return _b64.b64encode(open(path, "rb").read()).decode()
+    except Exception:
+        return ""
+
 # Turnstile 脚本异步渲染，轮询等待组件出现
 def wait_turnstile_present(sb, timeout=12):
     deadline = time.time() + timeout
@@ -270,6 +278,10 @@ def solve_turnstile(sb, timeout=90, tag="Turnstile", first_wait=8) -> bool:
     if turnstile_token(sb):
         return True
 
+    try:
+        sb.save_screenshot("ts_before.png")
+    except Exception:
+        pass
     deadline = time.time() + timeout
     next_click = time.time() + first_wait
     clicks = 0
@@ -285,6 +297,32 @@ def solve_turnstile(sb, timeout=90, tag="Turnstile", first_wait=8) -> bool:
         time.sleep(2)
     ok = bool(turnstile_token(sb))
     print(f"{'✅' if ok else '❌'} {tag}{'已通过' if ok else '未通过'}")
+    if not ok:
+        try:
+            diag = js(sb, """
+                var out = [];
+                out.push('ua=' + navigator.userAgent);
+                out.push('webdriver=' + navigator.webdriver);
+                out.push('chrome=' + (typeof window.chrome));
+                out.push('viewport=' + innerWidth + 'x' + innerHeight + ' outer=' + outerWidth + 'x' + outerHeight + ' screenXY=' + screenX + ',' + screenY + ' dpr=' + devicePixelRatio);
+                var coords = (function(){ %s })();
+                out.push('coords=' + JSON.stringify(coords));
+                if (coords) {
+                    var el = document.elementFromPoint(coords.cx, coords.cy);
+                    out.push('elementAtPoint=' + (el ? el.tagName + '.' + (el.className || '') : 'null'));
+                }
+                out.push('frames=' + window.frames.length);
+                return out.join(' | ');
+            """ % TS_COORDS_JS, "")
+            print("   [diag2] " + str(diag))
+        except Exception as e:
+            print(f"   [diag2] failed: {e}")
+        try:
+            sb.save_screenshot("ts_after.png")
+        except Exception:
+            pass
+        print("TSFAIL_BEFORE=" + _b64_file("ts_before.png"))
+        print("TSFAIL_AFTER=" + _b64_file("ts_after.png"))
     return ok
 
 def handle_turnstile(sb) -> bool:
