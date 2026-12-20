@@ -274,7 +274,7 @@ def click_turnstile(sb) -> bool:
         print(f"⚠️ click_captcha 出错: {e}")
     return False
 
-def solve_turnstile(sb, timeout=90, tag="Turnstile", first_wait=8) -> bool:
+def solve_turnstile(sb, timeout=120, tag="Turnstile", first_wait=10) -> bool:
     if turnstile_token(sb):
         return True
 
@@ -293,7 +293,7 @@ def solve_turnstile(sb, timeout=90, tag="Turnstile", first_wait=8) -> bool:
             clicks += 1
             print(f"🖱️ 第 {clicks} 次点击 Turnstile 验证框...")
             click_turnstile(sb)
-            next_click = time.time() + 10 + random.uniform(0, 3)
+            next_click = time.time() + 40 + random.uniform(0, 5)
         time.sleep(2)
     ok = bool(turnstile_token(sb))
     print(f"{'✅' if ok else '❌'} {tag}{'已通过' if ok else '未通过'}")
