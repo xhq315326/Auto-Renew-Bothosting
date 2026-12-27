@@ -3,6 +3,7 @@ name: Auto Renew Bot-hosting
 on:
   schedule:
     - cron: '00 22 * * *' # 每天 UTC 22:00 = 北京时间 06:00（GitHub 定时任务常推迟几分钟到几十分钟）；冷却中会只报告倒计时
+    - cron: '00 10 * * *' # 每天 UTC 10:00 = 北京时间 18:00 兜底重试：06:00 那次失败(如 Turnstile 没过)时再试一次；已续期则只报告冷却
   workflow_dispatch:
 
 jobs:
