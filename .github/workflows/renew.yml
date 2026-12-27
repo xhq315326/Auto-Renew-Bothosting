@@ -24,13 +24,64 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb x11-utils xdotool scrot fonts-noto-cjk jq wget
-          pip install seleniumbase requests
+          pip install seleniumbase requests pyyaml
           seleniumbase install chromedriver
 
-      - name: ⚙ 设置代理 (sing-box)
-        continue-on-error: true
+      # 订阅里的节点会轮换 IP/参数，静态 NODE_LINK 会过期（2026-12-26 断联即因此）；
+      # 每次运行从订阅实时挑一个香港 hysteria2 节点，失败才回退到 NODE_LINK secret。
+      - name: 🔎 动态获取代理节点
         env:
-          NODE_LINK: ${{ secrets.NODE_LINK }}
+          SUB_URL: ${{ secrets.SUB_URL }}
+          FALLBACK_NODE: ${{ secrets.NODE_LINK }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          import os, sys, urllib.parse, urllib.request
+          import yaml
+
+          BAN = ("剩余", "到期", "流量", "订阅", "测试", "续费", "官网", "过期", "失联")
+
+          def build(p):
+              pw = urllib.parse.quote(str(p.get("password", "")), safe="")
+              q = {"sni": p.get("sni") or p.get("server")}
+              if p.get("skip-cert-verify"):
+                  q["insecure"] = "1"
+              if p.get("obfs"):
+                  q["obfs"] = p["obfs"]
+                  q["obfs-password"] = p.get("obfs-password", "")
+              return "hysteria2://%s@%s:%s?%s#%s" % (
+                  pw, p["server"], p["port"], urllib.parse.urlencode(q),
+                  urllib.parse.quote(str(p.get("name", ""))))
+
+          uri = None
+          sub = os.environ.get("SUB_URL", "").strip()
+          if sub:
+              try:
+                  req = urllib.request.Request(sub, headers={"User-Agent": "clash-verge/v2.4.5"})
+                  raw = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", "replace")
+                  d = yaml.safe_load(raw) or {}
+                  px = [p for p in (d.get("proxies") or []) if isinstance(p, dict) and p.get("type") == "hysteria2"
+                        and not any(b in str(p.get("name", "")) for b in BAN)]
+                  hk = [p for p in px if "香港" in str(p.get("name", ""))]
+                  cands = hk or px
+                  if cands:
+                      cands.sort(key=lambda p: 0 if "香港01" in str(p.get("name", "")) else 1)
+                      uri = build(cands[0])
+                      print("picked node: %s (%s:%s), %d hysteria2 candidates" % (
+                          cands[0].get("name"), cands[0].get("server"), cands[0].get("port"), len(cands)), file=sys.stderr)
+              except Exception as e:
+                  print("sub fetch failed: %r" % (e,), file=sys.stderr)
+
+          if not uri:
+              uri = os.environ.get("FALLBACK_NODE", "").strip()
+              if uri:
+                  print("fallback to static NODE_LINK secret", file=sys.stderr)
+          if not uri:
+              print("no usable node", file=sys.stderr)
+              sys.exit(1)
+          print("NODE_LINK=" + uri)
+          PY
+
+      - name: ⚙ 设置代理 (sing-box)
         run: |
           bash <(wget -qO- https://main.ssss.nyc.mn/setup_proxy.sh)
 
@@ -41,7 +92,13 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
-          xvfb-run --auto-servernum python3 app.py
+          set -o pipefail
+          xvfb-run --auto-servernum python3 app.py 2>&1 | tee /tmp/renew.log
+          # app.py 失败也 exit 0（上游假成功），这里按日志判定，失败就让 workflow 变红
+          if grep -qE "未到达账单页|登录过程异常|未配置 EMAIL|脚本终止|续期结果未知|续期失败|未找到续期按钮|Turnstile 验证最终未通过" /tmp/renew.log; then
+            echo "::error::续期未成功，请查看上方日志"
+            exit 1
+          fi
 
       - name: 🧽 清理进程和临时文件
         if: always()
